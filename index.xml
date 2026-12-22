@@ -213,6 +213,15 @@ The music is unchanged: the same idea number with the same settings gives the sa
         <source file="gi_midi.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/52088da6d0621b88cd201f375a8747d8bf527140/reascripts/gi_midi.lua</source>
         <source file="gi_place.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/52088da6d0621b88cd201f375a8747d8bf527140/reascripts/gi_place.lua</source>
       </version>
+      <version name="1.20" author="kallums" time="2026-12-22T19:47:48Z">
+        <changelog><![CDATA[Themes: View → Theme shows the window in any of Kalibre's eleven colour themes. A button's colours now ease (Fades in the same menu turns them off). No line under a chosen button: its colour says it's chosen.]]></changelog>
+        <source main="main" file="Good Idea.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/f7b63a2ea4b28a12abba558d03fdcd32595ac5b7/reascripts/Good%20Idea.lua</source>
+        <source file="gi_theory.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/f7b63a2ea4b28a12abba558d03fdcd32595ac5b7/reascripts/gi_theory.lua</source>
+        <source file="gi_idea.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/f7b63a2ea4b28a12abba558d03fdcd32595ac5b7/reascripts/gi_idea.lua</source>
+        <source file="gi_midi.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/f7b63a2ea4b28a12abba558d03fdcd32595ac5b7/reascripts/gi_midi.lua</source>
+        <source file="gi_place.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/f7b63a2ea4b28a12abba558d03fdcd32595ac5b7/reascripts/gi_place.lua</source>
+        <source file="gi_look.lua">https://raw.githubusercontent.com/KallumS/Good-Idea/f7b63a2ea4b28a12abba558d03fdcd32595ac5b7/reascripts/gi_look.lua</source>
+      </version>
     </reapack>
 
   </category>
