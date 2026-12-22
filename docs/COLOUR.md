@@ -185,3 +185,11 @@ Measured, every value from the ramp, none new:
 | A menu item's keys | `#8A919C`, 4.2:1 on the menu | `#BFC5CE` | 7.2:1 |
 | Scrollbar thumb, resize corner | `#585F6B` (2.6:1), ImGui's blue | `#6D7581` | 3.6:1 on the track |
 | Tick boxes, the idea number, the swing slider | no edge (`#1A1D23` on the ground, 1.1:1) | a 1-point `#8A919C` edge | 4.7:1 |
+
+## In another theme
+
+The values here are the first theme's, Midnight Yellow. In the other ten (View
+→ Theme, 0032) each one is turned to the theme's as it's drawn: a grey along
+the theme's ramp by its lightness, the yellow to the theme's accent, any other
+colour keeping its hue. Write new colours from this page; the theme does the
+rest.

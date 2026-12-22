@@ -42,3 +42,4 @@ the standing rules; this holds the decisions behind them.
 | [0029](0029-play-with-reaper-and-the-export-folder.md) | Play with REAPER, a click on the roll plays from there, and Export's folder (the project's by default, REAPER's, or one chosen; Open folder) |
 | [0030](0030-the-windows-text-follows-apples-writing-guidelines.md) | The window's text follows Apple's writing guidelines (title-style buttons and value labels, "Kind" for "Make a", em dashes and curly quotes, messages that say what to do); stored values unchanged |
 | [0031](0031-apples-hig-foundations.md) | Apple's HIG Foundations are the standard for the window (7:1 text, Text Size up to 200%, 28-point controls, the keyboard, the chosen bar, the message at the top) |
+| [0032](0032-the-window-in-eleven-themes.md) | The window in eleven themes, what changes fades, and no bar under a chosen button |

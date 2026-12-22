@@ -512,12 +512,12 @@ not for words); **View → Text Size** 100-200% (Cmd+= / Cmd+- / Cmd+0),
 saved as `textSize`, the system sans-serif at 13 points; controls **28
 points tall, 12 apart** (`pushSize`, before `Begin`, popped after `End` like
 the theme); **keyboard navigation** on, its ring `#F2F4F7`; a chosen button
-also carries an **ink bar** (not colour alone); the **message at the top**
+is told by its colour (no bar under it, 0032); the **message at the top**
 until *Dismiss*. Rules for new code: every fixed size goes through `px()`,
 every button through `pick()` (never narrower than its label), every text
 colour 7:1. `tests/hig_mock.lua` - the same file in every ReaImGui repo of
 the family - adds the calls to the mock and checks each of these per widget.
-The text size is `ui.textSize`, saved under its own ExtState key `view` (`I.clampState` owns `st`). `test_ui` counts the roll's rects without the chosen buttons' ink bars. `docs/COLOUR.md` gained `#B0B6C0`, `#FF9E96` and the focus ring.
+The text size is `ui.textSize`, saved under its own ExtState key `view` (`I.clampState` owns `st`). `docs/COLOUR.md` gained `#B0B6C0`, `#FF9E96` and the focus ring.
 
 **The final sweep (1.19, 16 October 2026,
 [0031](docs/decisions/0031-apples-hig-foundations.md))** added rules for new
@@ -921,3 +921,13 @@ its close); Fill strokes come where the tune rests only about half the time
 other rule) is not enforced; the leaps rule is not checked in the
 whole-tone and diminished scales; a Rootless sus2 triad (no three notes
 but its root) is played close; ghost notes only on the snare.
+
+## Themes and fades
+
+The window is drawn in one of eleven themes, chosen in View → Theme (0032),
+and a button's colours ease. `reascripts/gi_look.lua` holds both.
+`M.set(theme)` and `M.turn(0xRRGGBB)` are the themes: colours stay written in
+the house scheme and are turned as they're used, so **every new colour goes
+through `turn`**. `KT_HOST` set by the host (Kalibre) means it does both
+itself. The code is the same in the whole family: change it everywhere or
+nowhere.
