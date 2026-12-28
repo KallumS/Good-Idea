@@ -1,7 +1,7 @@
 # Starting a fresh session
 
 Paste the prompt below into a new Claude Code session on this repository
-(branch `claude/wizardly-bohr-2ntsgh`, or `main` once it is merged). It is
+(branch `main`). It is
 kept here so it survives the session that wrote it; update it at the end of
 each session.
 
@@ -13,7 +13,10 @@ calculated from the rules of music and put into the project as MIDI. I'm a
 musician, not a programmer, so please explain everything in musical terms
 (what I'll hear, which bars, which chords), with numbers you've measured.
 
-Where we are: **version 1.17**, published in `index.xml`. Since 1.6 it has
+Where we are: **version 1.22**, published in `index.xml`. After 1.17,
+below: Apple's design guidelines (1.18 and 1.19), Kalibre's themes and fades
+(1.20, 22 December 2026) and its twenty themes (1.22, 28 December), none
+of them confirmed in REAPER yet. Since 1.6 it has
 been brought in line with the theory books I uploaded (part-writing by the
 book, shaped velocity, applied chords, deceptive and evaded cadences, more
 forms, named progressions and galant schemata, suspensions and
