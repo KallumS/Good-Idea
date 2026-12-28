@@ -17,7 +17,7 @@
  *                 Needs ReaImGui, from the ReaTeam Extensions repository.
  * Author:         Kallum Shah
  * Links:          https://github.com/KallumS/Good-Idea
- * Version:        1.21
+ * Version:        1.22
  * Provides:
  *   gi_theory.lua
  *   gi_idea.lua
