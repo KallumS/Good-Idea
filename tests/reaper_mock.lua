@@ -35,7 +35,7 @@ local P = {
   cursor = 0, playing = false, playPos = 0, recording = false,
   project = "", os = "OSX64", execs = {}, inputs = nil, sws = false, js = false, shell = {},
   undoDepth = 0, undoNames = {}, refreshDepth = 0,
-  ext = {}, calls = {},
+  ext = {}, calls = {}, dirs = {}, rejectNotes = false,
 }
 
 local PPQ = 960
@@ -111,6 +111,7 @@ local api = {
   MIDI_GetProjQNFromPPQPos = function(take, ppq) return takeStartQN(take) + ppq / PPQ end,
   MIDI_GetPPQPosFromProjQN = function(take, qn) return (qn - takeStartQN(take)) * PPQ end,
   MIDI_InsertNote = function(take, sel, muted, sp, ep, chan, pitch, vel, noSort)
+    if P.rejectNotes then return false end
     take.notes[#take.notes + 1] = { sp = sp, ep = ep, pitch = pitch, vel = vel, chan = chan,
                                     muted = muted, noSort = noSort }
     take.sorted = false
@@ -148,6 +149,13 @@ local api = {
     if not i then error("deleting a track that is not in the project") end
     table.remove(P.tracks, i)
     track.alive = false
+  end,
+  -- boolean DeleteTrackMediaItem(MediaTrack tr, MediaItem it)
+  DeleteTrackMediaItem = function(track, item)
+    for i, it in ipairs(track.items) do
+      if it == item then table.remove(track.items, i); return true end
+    end
+    return false
   end,
   ValidatePtr2 = function(_, ptr, kind)
     if kind ~= "MediaTrack*" then error("mock validates tracks only") end
@@ -219,7 +227,15 @@ local api = {
   GetResourcePath = function() return P.resource end,
   -- integer RecursiveCreateDirectory(string path, integer ignored)
   RecursiveCreateDirectory = function(path, _)
-    os.execute('mkdir -p "' .. path .. '"')
+    -- Really made only among the temporary files, where the tests write and
+    -- read back; anywhere else (a made-up /music) it is only noted.
+    P.dirs[#P.dirs + 1] = path
+    local tmp = os.tmpname()
+    os.remove(tmp)
+    local root = tmp:match("^(.*/)")
+    if path:sub(1, 5) == "/tmp/" or (root and path:sub(1, #root) == root) then
+      os.execute('mkdir -p "' .. path .. '"')
+    end
     return 1
   end,
 
@@ -291,7 +307,7 @@ function P.reset()
   P.project, P.os, P.execs, P.inputs, P.asked = "", "OSX64", {}, nil, nil
   P.sws, P.js, P.jsFolder, P.shell = false, false, nil, {}
   P.undoDepth, P.undoNames, P.refreshDepth = 0, {}, 0
-  P.calls = {}
+  P.calls, P.dirs, P.rejectNotes = {}, {}, false
 end
 
 return P

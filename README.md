@@ -242,7 +242,10 @@ And get it out - at the bottom, with the buttons that send it:
 - **Layout** (a Measure) - **Tracks**, a new track per part, or **One Item**,
   every part in one item on its own MIDI channel.
 
-- **Insert at Cursor** puts it on the selected track at the edit cursor, as
+- **Start at** says where an idea begins, for Insert and Play with REAPER
+  alike, so you hear it where it would go: **Edit Cursor** (exactly there) or
+  **Start of Bar** (the start of the bar the cursor is in).
+- **Insert at Cursor** (**Insert at Bar**) puts it on the selected track at the edit cursor, as
   one item. A Phrase with melody and chords keeps them on MIDI channels 1 and
   2, so you can split them apart later with REAPER's explode-by-channel
   action (search the action list for "explode").
@@ -264,13 +267,14 @@ And get it out - at the bottom, with the buttons that send it:
   exact timing, insert it and press play. **Loop** plays it round and round.
 - **Click the roll** (the picture of the notes) to play from that beat: on
   its own, Audition starts there; with REAPER playing along, REAPER's play
-  position (and the edit cursor) jumps there.
+  position jumps there. The edit cursor stays, so Insert still puts the idea
+  where you heard it.
 - **Play with REAPER** (ticked to begin with): press play in REAPER and the
-  idea plays along with your project, in its tempo, starting on the bar the
-  edit cursor is in - where Insert would put it. Make a new idea or change a
+  idea plays along with your project, in its tempo, starting where
+  Insert would put it. Make a new idea or change a
   setting while it plays and the new one comes in in time. Untick it to have
-  Good Idea ignore REAPER's play button. It never plays while REAPER
-  records, so it cannot end up in a take. Once you have inserted an idea,
+  Good Idea ignore REAPER's play button. Nothing in Good Idea
+  plays while REAPER records, Audition included, so it cannot end up in a take. Once you have inserted an idea,
   untick it, or you will hear the idea twice.
 
 A drum idea is on **MIDI channel 10** with General MIDI notes (kick 36, snare

@@ -152,7 +152,8 @@ local ui = {
   loop = false, status = "", warn = false,
   idea = nil, meter = nil, sig = "",
   dirty = true, playhead = nil, playNext = false,
-  history = {}, at = 0,     -- the ideas made this session, and where we are in them
+  history = {}, at = 0,     -- the ideas made this session (snapshot), and where we are in them
+  project = "", pinned = nil,  -- the project's time signature, and a remembered idea's own
   open = {},                -- which folded steps are open: the view, not saved
   exportDir = "",           -- the folder chosen for Export, saved on its own
 }
@@ -191,6 +192,11 @@ local function say(text, warn, undo) ui.status, ui.warn, ui.undo = text, warn or
 local function rebuild()
   I.clampState(st)
   local num, den = Place.timeSigNow()
+  ui.project = num .. "/" .. den
+  -- An idea come back to keeps the time signature it was made in, until the
+  -- project's changes.
+  if ui.pinned and ui.pinned.project ~= ui.project then ui.pinned = nil end
+  if ui.pinned then num, den = ui.pinned.num, ui.pinned.den end
   ui.sig = num .. "/" .. den
   ui.meter = I.meter(num, den)
   ui.idea = I.make(st, ui.meter, st.seed)
@@ -215,23 +221,65 @@ local function newSeed()
   return s
 end
 
-local function go(seed, remember)
-  st.seed = seed
-  if remember then
-    -- Like a browser: a new idea after going back drops the ones ahead.
-    for i = #ui.history, ui.at + 1, -1 do ui.history[i] = nil end
-    ui.history[#ui.history + 1] = seed
-    ui.at = #ui.history
+-- Everything that makes the idea showing what it is: its number, every
+-- musical setting, and its time signature (0033).
+local function snapshot()
+  local snap = { seed = st.seed, swing = st.swing, set = {},
+                 num = ui.meter and ui.meter.num, den = ui.meter and ui.meter.den }
+  for _, s in ipairs(I.SETTINGS) do snap.set[s.id] = st[s.id] end
+  return snap
+end
+
+-- Leaving the idea showing: history keeps it as it is now, with any setting
+-- changed since. A number typed in is an idea of its own, after the one it
+-- was typed over.
+local function leave()
+  local now = snapshot()
+  local was = ui.history[ui.at]
+  if was and was.seed ~= now.seed then
+    ui.at = ui.at + 1
+    table.insert(ui.history, ui.at, now)
+  else
+    ui.history[math.max(ui.at, 1)] = now
   end
+  if ui.undo then say("") end      -- (Keep's Undo was for the idea left.)
+end
+
+local function shown()
   if st.autoplay == 1 then ui.playNext = true end
   touched()
+end
+
+local function newIdea()
+  leave()
+  -- Like a browser: a new idea after going back drops the ones ahead.
+  for i = #ui.history, ui.at + 1, -1 do ui.history[i] = nil end
+  st.seed, ui.pinned = newSeed(), nil
+  ui.at = ui.at + 1
+  ui.history[ui.at] = snapshot()
+  shown()
+end
+
+-- Back (-1) or forward (1): that idea exactly as it was left.
+local function travel(by)
+  leave()
+  ui.at = math.max(1, math.min(#ui.history, ui.at + by))
+  local to = ui.history[ui.at]
+  st.seed, st.swing = to.seed, to.swing
+  for id, v in pairs(to.set) do st[id] = v end
+  ui.pinned = nil
+  if to.num and to.num .. "/" .. to.den ~= ui.project then
+    ui.pinned = { num = to.num, den = to.den, project = ui.project }
+    say(("This idea was made in %d/%d. The project is in %s at the edit cursor."):format(to.num, to.den, ui.project))
+  end
+  shown()
 end
 
 ------------------------------------------------------------------------------
 -- Settings that outlive the window
 ------------------------------------------------------------------------------
 
-local SAVED = { "seed", "autoplay", "swing", "follow", "exportTo" }
+local SAVED = { "seed", "autoplay", "swing", "follow", "exportTo", "startAt" }
 for _, s in ipairs(I.SETTINGS) do SAVED[#SAVED + 1] = s.id end
 
 -- The theme and the fades, kept apart from the music's own settings.
@@ -693,16 +741,16 @@ end
 
 local function drawNew()
   ImGui.Dummy(ctx, 0, px(4))
-  if pick("New Idea", false, 160, 34) then go(newSeed(), true) end
+  if pick("New Idea", false, 160, 34) then newIdea() end
   tip("A new idea of the kind chosen, with every Any rolled again")
-  if ui.at > 1 then
+  if ui.at > 1 or ui.history[ui.at].seed ~= st.seed then
     beside(fit("<", 30), 16)
-    if pick("<", false, 30, 34) then ui.at = ui.at - 1; go(ui.history[ui.at], false) end
-    tip("Back to the idea before")
+    if pick("<", false, 30, 34) then travel(-1) end
+    tip("Back to the idea before, with the settings it had")
   end
   if ui.at < #ui.history then
     beside(fit(">", 30))
-    if pick(">", false, 30, 34) then ui.at = ui.at + 1; go(ui.history[ui.at], false) end
+    if pick(">", false, 30, 34) then travel(1) end
     tip("Forward again")
   end
   beside(textWidth("Idea number") + px(12 + 110), 16)
@@ -711,6 +759,7 @@ local function drawNew()
   ImGui.SetNextItemWidth(ctx, px(110))
   local changed, v = edged(function() return ImGui.InputInt(ctx, "##seed", st.seed, 1, 100) end)
   if changed and v then
+    ui.pinned = nil
     st.seed = math.max(1, math.min(I.MAX_SEED, math.floor(v)))
     touched()
   end
@@ -735,6 +784,8 @@ local function drawNew()
   tip("Audition each new idea as soon as it is made")
 end
 
+local QUIET = "REAPER is recording, so Good Idea stays quiet. Stop recording, then play the idea."
+
 local function drawResult()
   local idea = ui.idea
   local block = idea and idea.block
@@ -743,8 +794,9 @@ local function drawResult()
 
   local w = select(1, ImGui.GetContentRegionAvail(ctx))
   local from = pianoRoll(block, math.max(px(120), w), px(130), Place.previewRunning() and ui.playhead or nil)
-  if from and block then
-    Place.previewFrom(block, from, Place.tempo(), ui.loop)
+  if from and block and not Place.previewFrom(block, from, Place.tempo(), ui.loop) then
+    say(QUIET, true)
+  elseif from and block then
     local bar = ui.meter and ui.meter.barBeats or 4
     say(("Playing from bar %d, beat %d"):format(math.floor(from / bar + 1e-9) + 1,
         math.floor((from % bar) / ((ui.meter and ui.meter.beat or 4) / 4) + 1e-9) + 1))
@@ -805,24 +857,43 @@ local function drawActions()
   ImGui.Dummy(ctx, 0, px(2))
   if not block then return end
 
+  -- Where an idea starts: for Insert and for Play with REAPER, the same.
+  dim("Start at")
+  beside(px(110))
+  local STARTS = { "Cursor", "Bar" }
+  local START_NAMES = { Cursor = "Edit Cursor", Bar = "Start of Bar" }
+  local START_HINTS = {
+    Cursor = "Ideas are inserted, and play along with REAPER, from exactly where the edit cursor is",
+    Bar = "Ideas are inserted, and play along with REAPER, from the start of the bar the edit cursor is in",
+  }
+  local s = flow("startAt", STARTS, function(x) return st.startAt == x end,
+                 function(x) return START_NAMES[x] end, function(x) return START_HINTS[x] end, 60)
+  if s then
+    st.startAt = STARTS[s]
+    Place.reanchor(st.startAt)
+  end
+  local place = st.startAt == "Bar" and "the start of the bar" or "the edit cursor"
+
   local many = block.layout == "tracks" and #block.parts > 1
-  if pick(many and "Insert on New Tracks" or "Insert at Cursor", false, 170) then
-    local res = Place.insert(block)
-    if res == Place.OK then say(many and ("Inserted " .. #block.parts .. " tracks at the edit cursor")
-                                      or "Inserted at the edit cursor")
+  if pick(many and "Insert on New Tracks" or (st.startAt == "Bar" and "Insert at Bar" or "Insert at Cursor"), false, 170) then
+    local res = Place.insert(block, nil, nil, st.startAt)
+    if res == Place.OK then say(many and ("Inserted " .. #block.parts .. " tracks at " .. place)
+                                      or "Inserted at " .. place)
+    elseif res == Place.INSERT_FAILED then
+      say("REAPER didn’t take the notes, so nothing was inserted. Check the track isn’t locked, then try again.", true)
     elseif res == Place.NOTHING then say("Nothing to insert", true)
     else say("No track is selected. Select a track, then insert.", true) end
   end
   tip(many and "One new track per part — Melody, Chords, Bass — under the selected track"
-           or "As one item on the selected track, at the edit cursor")
+           or "As one item on the selected track, at " .. place)
 
   beside(fit("Export MIDI File", 130))
   local dir, asked = Place.exportDir(st.exportTo, ui.exportDir)
   if pick("Export MIDI File", false, 130) then
-    local res, path = Place.export(block, dir)
+    local res, path = Place.export(block, dir, ui.meter.num, ui.meter.den)
     if res == Place.OK then say("Saved “" .. tostring(path:match("[^/\\]+$")) .. "”. Open Folder shows it.")
     elseif res == Place.NOTHING then say("Nothing to write", true)
-    else say("Couldn’t write to " .. dir .. ". Choose another folder below.", true) end
+    else say("Couldn’t save to " .. dir .. ". Check the disk isn’t full, or choose another folder below.", true) end
   end
   tip("Saves the idea as a .mid file in the folder below" .. (many and ", one track per part" or ""))
 
@@ -830,7 +901,8 @@ local function drawActions()
   local playing = Place.previewRunning()
   if pick(playing and "Stop" or "Audition", playing, 96) then
     if playing then Place.previewStop()
-    elseif st.follow == 1 and Place.reaperPlaying() then Place.previewWithReaperStart(block)
+    elseif Place.recording() then say(QUIET, true)
+    elseif st.follow == 1 and Place.reaperPlaying() then Place.previewWithReaperStart(block, st.startAt)
     else Place.previewStart(block, Place.tempo()) end
   end
   tip("Plays through the virtual keyboard, so a record-armed, monitored track " ..
@@ -846,7 +918,7 @@ local function drawActions()
   _, follow = check("Play with REAPER", st.follow == 1)
   st.follow = follow and 1 or 0
   tip("When this is on, pressing Play in REAPER plays the idea along with the project, in its tempo, " ..
-      "from the bar the edit cursor is in — where Insert would put it. A new idea comes in " ..
+      "from where Insert would put it (Start at, above). A new idea comes in " ..
       "in time. Turn it off to have Good Idea ignore REAPER’s Play button. It never plays while REAPER " ..
       "records, so it can’t end up in a take. Once an idea is inserted, turn this off, or you’ll hear it twice.")
 
@@ -947,9 +1019,9 @@ end
 local function frame()
   -- A change of time signature in the project changes the idea's bars.
   local num, den = Place.timeSigNow()
-  if num .. "/" .. den ~= ui.sig then touched() end
+  if num .. "/" .. den ~= ui.project then touched() end
   if ui.dirty then rebuild() end
-  Place.follow(ui.idea and ui.idea.block, st.follow == 1)
+  Place.follow(ui.idea and ui.idea.block, st.follow == 1, st.startAt)
   ui.playhead = Place.previewTick(nil, ui.loop)
 
   -- The steps are numbered as they are shown: a Motif has no Chords step,
@@ -1027,7 +1099,7 @@ end
 
 local function main()
   loadState()
-  ui.history, ui.at = { st.seed }, 1
+  ui.history, ui.at = { snapshot() }, 1
   local _, _, sid, cid = reaper.get_action_context()
   sectionID, cmdID = sid, cid
   reaper.SetToggleCommandState(sectionID, cmdID, 1)

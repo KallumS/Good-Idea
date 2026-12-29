@@ -3374,4 +3374,54 @@ do
   ok(aprileRe > 20 and meyerFa > 20, ("the Aprile's re and the Meyer's fa over the same V6/5: %d and %d"):format(aprileRe, meyerFa))
 end
 
+------------------------------------------------------------------------------
+-- 0033: no pitch over itself within a part, and bars under a quarter note
+------------------------------------------------------------------------------
+do
+  local over, n, first = 0, 0, nil
+  for seed = 1, 400 do
+    for _, k in ipairs({ "Drums", "Measure" }) do
+      local st = I.newState()
+      st.kind, st.swing = k, (seed % 3 == 0) and 60 or 0
+      local block = I.make(st, M44, seed).block
+      for _, p in ipairs(block.parts) do
+        local ends = {}
+        for _, x in ipairs(p.notes) do
+          n = n + 1
+          if x.len <= 0 or (ends[x.pitch] and ends[x.pitch] > x.start + 1e-9) then
+            over = over + 1
+            first = first or (k .. " " .. seed .. " " .. p.name .. " at " .. x.start)
+          end
+          ends[x.pitch] = x.start + x.len
+        end
+      end
+    end
+  end
+  ok(over == 0, ("no note runs into the same pitch again (%d of %d; %s)"):format(over, n, tostring(first)))
+end
+for _, sig in ipairs({ { 1, 16 }, { 2, 16 }, { 3, 16 }, { 1, 8 }, { 1, 4 }, { 5, 16 } }) do
+  local m, name = I.meter(sig[1], sig[2]), sig[1] .. "/" .. sig[2]
+  eq(m.barBeats, sig[1] * 4 / sig[2], name .. ": a bar as long as it says")
+  local bad, first = 0, nil
+  for _, k in ipairs(I.KINDS) do
+    for seed = 1, 60 do
+      local st = I.newState()
+      st.kind = k
+      for _, s in ipairs(I.SETTINGS) do if s.any then st[s.id] = "Any" end end
+      if k == "Drums" and seed % 2 == 0 then st.fills = "Every 2 bars" end
+      local went, id = pcall(I.make, st, m, seed)
+      local why = not went and tostring(id) or nil
+      if went then
+        if #id.block.notes == 0 then why = "no notes" end
+        if math.abs(id.block.beats - id.r.bars * m.barBeats) > 1e-9 then why = "the wrong length" end
+        for _, x in ipairs(id.block.notes) do
+          if x.start < 0 or x.len <= 0 or x.start + x.len > id.block.beats + 1e-6 then why = "a note outside it" end
+        end
+      end
+      if why then bad = bad + 1; first = first or (k .. " " .. seed .. ": " .. why) end
+    end
+  end
+  eq(bad, 0, name .. ": every kind makes ideas that fit: " .. tostring(first))
+end
+
 C.done()
