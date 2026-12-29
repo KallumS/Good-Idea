@@ -82,7 +82,7 @@ P.reset()
 local refuses = P.track("Refuses")
 refuses.refuses = true
 P.selTracks = { refuses }
-eq(Place.insert(b), Place.NO_TRACK, "a refused item is reported")
+eq(Place.insert(b), Place.INSERT_FAILED, "a refused item is reported, and not as no track selected")
 eq(P.undoDepth, 0, "and the undo block closed")
 
 -- Nothing to insert.
@@ -277,9 +277,9 @@ Place.follow(b, true)
 ok(not Place.previewRunning(), "with REAPER stopped, nothing plays")
 P.cursor = 5          -- quarter note 10: two beats into the third bar, which starts on 8
 P.playing, P.playPos = true, 5
-Place.follow(b, true)
+Place.follow(b, true, "Bar")
 ok(Place.previewWithReaper(), "REAPER plays: the idea plays with it")
-eq(Place.anchorQN(), 8, "from the start of the bar the edit cursor is in")
+eq(Place.anchorQN("Bar"), 8, "from the start of the bar the edit cursor is in")
 local where = Place.previewTick(nil, false)
 eq(where, 2 / b.beats, "two beats in, where REAPER is")
 ok(notesIn(b, 2, 2, true) ~= "", "(something sounds across beat 2)")
@@ -357,12 +357,12 @@ Place.follow(b, true)
 P.cursor, P.playing, P.playPos = 4, true, 4
 Place.follow(b, true)
 Place.previewFrom(b, 4, 120, false)
-eq(P.cursor, 6, "REAPER's play position moves to beat 4 of the idea (quarter note 12)")
-eq(P.playPos, 6, "and playback with it")
+eq(P.playPos, 6, "REAPER's play position moves to beat 4 of the idea (quarter note 12)")
+eq(P.cursor, 4, "and the edit cursor stays, so Insert still puts the idea where it was heard")
 P.playPos = (8 + b.beats + 1) / 2   -- the second time round, with Loop on
 Place.previewTick(nil, true)
 Place.previewFrom(b, 4, 120, true)
-eq(P.cursor, (8 + b.beats + 4) / 2, "the second time round, to beat 4 of the second time round")
+eq(P.playPos, (8 + b.beats + 4) / 2, "the second time round, to beat 4 of the second time round")
 
 -- Without REAPER playing, Audition plays from there.
 P.reset()
@@ -437,5 +437,185 @@ P.inputs = nil
 eq(Place.chooseFolder("/start"), nil, "cancelled, nothing")
 P.inputs = "   "
 eq(Place.chooseFolder("/start"), nil, "an empty box, nothing")
+
+eq(#P.dirs, 0, "(choosing makes no folder)")
+
+------------------------------------------------------------------------------
+-- 0033: the review's findings
+------------------------------------------------------------------------------
+
+-- Every note started is stopped, one for one, however the parts double.
+local function played(block, loop, rounds)
+  P.reset()
+  Place.previewStart(block, 120)
+  local down, bad, on, off = {}, 0, 0, 0
+  for _ = 1, math.ceil(block.beats * 15 * (rounds or 1)) + 3 do
+    Place.previewTick(nil, loop)
+    P.now = P.now + 1 / 30
+  end
+  Place.previewStop()
+  for _, m in ipairs(P.stuffed) do
+    local k = (m.a % 16) * 128 + m.b
+    if m.a >= 0x90 then
+      on = on + 1
+      if down[k] then bad = bad + 1 end
+      down[k] = true
+    else
+      off = off + 1
+      if not down[k] then bad = bad + 1 end
+      down[k] = nil
+    end
+  end
+  if next(down) then bad = bad + 1 end
+  return bad, on, off
+end
+do
+  local bad, first = 0, nil
+  for seed = 1, 60 do
+    for _, set in ipairs({ { kind = "Measure", layout = "Tracks" }, { kind = "Measure", layout = "One item" }, { kind = "Drums" } }) do
+      local n, on, off = played(idea(set, seed))
+      if n > 0 or on ~= off then bad = bad + 1; first = first or (set.kind .. " " .. seed .. ": " .. on .. " on, " .. off .. " off") end
+    end
+  end
+  eq(bad, 0, "every note-on has its own note-off, a key let go before it is struck again: " .. tostring(first))
+  eq(played(idea({ kind = "Measure" }, 1), true, 2.5), 0, "round a loop and stopped half way too")
+end
+do
+  local two = { beats = 4, layout = "tracks", name = "x", parts = {}, notes = {
+    { start = 0, len = 4, pitch = 60, vel = 80, chan = 0 }, { start = 1, len = 1, pitch = 60, vel = 100, chan = 0 },
+    { start = 0, len = 1, pitch = 64, vel = 70, chan = 0 }, { start = 0, len = 2, pitch = 64, vel = 110, chan = 0 } } }
+  P.reset()
+  Place.previewStart(two, 60, 0)
+  Place.previewTick(0)
+  eq(onsSince(0), "0:60 0:64", "two parts on one key together are one stroke")
+  local loud
+  for _, m in ipairs(P.stuffed) do if m.b == 64 then loud = m.c end end
+  eq(loud, 110, "the louder")
+  Place.previewTick(0.9); Place.previewTick(1)
+  eq(onsSince(2), "0:60", "a key held by one part is struck again by the other")
+  local n = #P.stuffed
+  Place.previewTick(1.9); Place.previewTick(2.5)
+  eq(P.stuffed[n + 1] and P.stuffed[n + 1].b, 64, "the shorter note over")
+  eq(#P.stuffed, n + 1, "the key stays down for the longer one")
+  Place.previewStop()
+end
+
+-- Never while REAPER records, however it is started, or if it already plays.
+P.reset()
+Place.follow(b, true)
+P.playing, P.recording = true, true
+ok(not Place.previewStart(b, 120), "Audition does not start while REAPER records")
+ok(not Place.previewWithReaperStart(b), "nor playing along")
+ok(not Place.previewFrom(b, 4, 120, false), "nor a click on the roll")
+Place.previewTick(nil, false)
+eq(#P.stuffed, 0, "and nothing is sent")
+eq(P.playPos, 0, "nor REAPER's play position moved")
+for _, follow in ipairs({ true, false }) do
+  P.reset()
+  Place.follow(b, follow)
+  Place.previewStart(b, 120)
+  Place.previewTick(nil, true)
+  local at1 = #P.stuffed
+  ok(at1 > 0, "(an audition plays)")
+  P.playing, P.recording = true, true
+  P.now = P.now + 1
+  Place.follow(b, follow)
+  Place.previewTick(nil, true)
+  ok(not Place.previewRunning(), "recording started during an audition stops it")
+  eq(onsSince(at1), "", "with no more notes")
+  eq(hangingNotes(), 0, "and none left sounding")
+end
+
+-- Heard where it is inserted: the edit cursor, or its bar.
+for _, w in ipairs({ { "Cursor", 5, 10 }, { "Bar", 4, 8 } }) do
+  P.reset()
+  Place.follow(b, true, w[1])
+  local t = P.track("Keys")
+  P.selTracks, P.cursor = { t }, 5
+  eq(Place.insert(b, nil, nil, w[1]), Place.OK, w[1] .. ": inserts")
+  eq(t.items[1].pos, w[2], "at the right place")
+  local first = t.items[1].take.notes[1]
+  eq(first.sp / 960, b.notes[1].start, "its notes at the item's start")
+  P.playing, P.playPos = true, w[2]
+  Place.follow(b, true, w[1])
+  eq(Place.previewTick(nil, false), 0, "and heard from the same place")
+  eq(Place.anchorQN(w[1]), w[3], "the same quarter note")
+  Place.previewStop()
+end
+P.reset()
+Place.follow(b, true, "Cursor")
+P.cursor, P.playing, P.playPos = 5, true, 5
+Place.follow(b, true, "Cursor")
+Place.reanchor("Bar")
+eq(Place.previewTick(nil, false), 2 / b.beats, "Start at changed while playing: the idea moves")
+Place.previewStop()
+
+-- All of an idea goes in, or none, and REAPER is left as it was.
+local function tidy(what)
+  eq(P.undoDepth, 0, what .. ": the undo step is closed")
+  eq(P.refreshDepth, 0, what .. ": the screen is let go")
+end
+for _, block in ipairs({ b, m }) do
+  P.reset()
+  local t = P.track("Keys")
+  P.item(t, 0, 4, {}, "Mine")
+  P.selTracks, P.rejectNotes = { t }, true
+  eq(Place.insert(block), Place.INSERT_FAILED, block.layout .. ": notes refused is a failure")
+  eq(#P.tracks, 1, "no new track left behind")
+  eq(#t.items, 1, "nor an empty item")
+  eq(t.items[1].take.name, "Mine", "and what was there stays")
+  tidy("notes refused")
+end
+do
+  P.reset()
+  local t = P.track("Keys")
+  P.selTracks = { t }
+  local make, calls = reaper.CreateNewMIDIItemInProj, 0
+  reaper.CreateNewMIDIItemInProj = function(...)
+    calls = calls + 1
+    if calls == 2 then error("REAPER said no") end
+    return make(...)
+  end
+  eq(Place.insert(m), Place.INSERT_FAILED, "an error at the second track is a failure")
+  eq(#P.tracks, 1, "the first new track taken out again")
+  tidy("an error half way")
+  reaper.CreateNewMIDIItemInProj = make
+  local add = reaper.InsertTrackAtIndex
+  P.track("Below")
+  reaper.InsertTrackAtIndex = function() end
+  eq(Place.insert(m), Place.INSERT_FAILED, "no new track made is a failure")
+  eq(#P.tracks, 2, "and no track of the project's is taken out")
+  reaper.InsertTrackAtIndex = add
+end
+
+-- A disk that fills up: said, and no half a file left.
+for _, at2 in ipairs({ "write", "close" }) do
+  P.reset()
+  local open, target = io.open, nil
+  io.open = function(p, mode)
+    local f, e = open(p, mode)
+    if mode ~= "wb" or not f then return f, e end
+    target = p
+    return { write = function(self, s)
+               f:write(s:sub(1, 10))
+               if at2 == "write" then return nil, "No space left on device" end
+               return self
+             end,
+             close = function() f:close(); if at2 == "close" then return nil, "No space left on device" end return true end }
+  end
+  local got = Place.export(b)
+  io.open = open
+  eq(got, Place.WRITE_FAILED, "a disk full at the " .. at2 .. " is a failure")
+  local left = target and io.open(target, "rb")
+  ok(target and not left, "with no half a file left")
+  if left then left:close() end
+end
+do
+  P.reset()
+  local _, p5 = Place.export(b, nil, 3, 4)
+  local h = io.open(p5, "rb")
+  local d = h:read("a"); h:close()
+  ok(d:find("\xFF\x58\x04\x03\x02", 1, true), "a file says the time signature the idea was made in")
+end
 
 C.done()

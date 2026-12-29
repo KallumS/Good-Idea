@@ -687,6 +687,60 @@ click("<")
 click("New Idea")
 eq(count(">"), 0, "a new idea after going back drops the ones ahead")
 
+-- Back is the idea as it was left: settings, number and time signature (0033).
+fresh()
+openAll()
+click("New Idea")
+local inC, rollC = heading(), #g.rects
+click("New Idea")
+clickIn("root", "F"); clickIn("scale", "Minor"); clickIn("pace", "Busy")
+local inF = heading()
+ok(inF:find("F Minor", 1, true), "(the second idea is in F minor: " .. inF .. ")")
+click("<")
+eq(heading(), inC, "back: the first idea, in its own key")
+eq(#g.rects, rollC, "with the same notes")
+eq(chosenIn("root"), "C", "the settings show what it was made with")
+eq(chosenIn("pace"), "Any", "all of them")
+click(">")
+eq(heading(), inF, "forward: the second, with what was changed since")
+eq(chosenIn("pace"), "Busy", "all of it")
+
+fresh()
+P.num, P.den = 3, 4
+frame(); frame()
+click("New Idea")
+ok(has(g.texts, "3/4"), "(an idea in 3/4)")
+P.num, P.den = 4, 4
+frame(); frame()
+click("New Idea")
+-- (Its time signature is the one it was left in: the project's change remade it.)
+P.num, P.den = 3, 4
+frame(); frame()
+click("New Idea")
+P.num, P.den = 4, 4
+click("New Idea")
+click("<"); click("<")
+ok(has(g.texts, "3/4, "), "back: an idea made in 3/4 is in 3/4")
+ok(has(g.texts, "This idea was made in 3/4"), "and says so")
+click("New Idea")
+ok(has(g.texts, "4/4, "), "a new one is in the project's")
+
+fresh()
+click("Keep")
+eq(count("Undo"), 1, "(Keep can be undone)")
+click("New Idea")
+eq(count("Undo"), 0, "but not once another idea is showing")
+
+-- A number typed over an idea is one more idea: Back returns to the first.
+fresh()
+local typedOver = heading()
+frame(nil, nil, 777)
+frame()
+click("<")
+eq(heading(), typedOver, "back from a typed number")
+click(">")
+eq(ideaNumber(), 777, "and forward to it")
+
 -- Typing a number goes to that idea.
 fresh()
 frame(nil, nil, 4321)
@@ -874,6 +928,42 @@ frame()
 eq(count("Audition"), 1, "and comes back off")
 ok(not checked("Play with REAPER"), "unticked")
 
+-- 0033: quiet while REAPER records, and saying why.
+fresh()
+P.playing, P.recording = true, true
+click("Audition")
+eq(#P.stuffed, 0, "Audition sends nothing while REAPER records")
+ok(has(g.texts, "REAPER is recording"), "and says why")
+frame(nil, "Play New Ideas")
+click("New Idea"); frame()
+eq(#P.stuffed, 0, "nor does Play New Ideas")
+click("Dismiss")
+frame(nil, nil, nil, nil, 500); frame()
+eq(#P.stuffed, 0, "nor a click on the roll")
+ok(has(g.texts, "REAPER is recording"), "which says why too")
+
+-- 0033: Start at rules Insert and Play with REAPER alike, and is saved.
+tr = fresh()
+eq(chosenIn("startAt"), "Edit Cursor", "ideas start at the edit cursor")
+P.cursor = 5
+clickIn("startAt", "Start of Bar")
+click("Insert at Bar")
+eq(tr.items[1].pos, 4, "Start of Bar inserts on the bar")
+ok(has(g.texts, "Inserted at the start of the bar"), "and says so")
+atexitFn()
+ok(P.ext["GoodIdea:state"]:find("startAt=Bar", 1, true), "it is saved")
+clickIn("startAt", "Edit Cursor")
+click("Insert at Cursor")
+eq(tr.items[2].pos, 5, "Edit Cursor at the cursor")
+
+-- 0033: notes REAPER refuses are not said to be inserted.
+tr = fresh()
+P.rejectNotes = true
+click("Insert at Cursor")
+ok(has(g.texts, "nothing was inserted"), "a failed insert says so")
+ok(not has(g.texts, "Inserted at"), "and not that it worked")
+eq(#tr.items, 0, "with nothing left behind")
+
 -- A click on the roll plays from there.
 fresh()
 frame(nil, nil, nil, nil, 500)
@@ -885,7 +975,8 @@ fresh()
 P.cursor, P.playing, P.playPos = 0, true, 0
 frame()
 frame(nil, nil, nil, nil, 999)
-ok(P.cursor > 0, "with REAPER playing, a click moves REAPER's play position: " .. P.cursor)
+ok(P.playPos > 0, "with REAPER playing, a click moves REAPER's play position: " .. P.playPos)
+eq(P.cursor, 0, "and not the edit cursor, where Insert puts the idea")
 
 -- Save MIDI files to: the project's folder, REAPER's, or one chosen; and Open Folder.
 fresh()

@@ -1,6 +1,7 @@
 # 0029. Play with REAPER, a click on the roll plays from there, and Export's folder
 
-Taken 2026-10-07. Stands. Extends [0001](0001-a-reascript-not-a-jsfx.md)
+Taken 2026-10-07. Stands, but for where playing along starts and the edit
+cursor on a click, changed by [0033](0033-heard-as-inserted-and-nothing-lost.md). Extends [0001](0001-a-reascript-not-a-jsfx.md)
 (the preview is still the virtual keyboard from a deferred script) and the
 export of 1.0.
 

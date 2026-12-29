@@ -43,3 +43,4 @@ the standing rules; this holds the decisions behind them.
 | [0030](0030-the-windows-text-follows-apples-writing-guidelines.md) | The window's text follows Apple's writing guidelines (title-style buttons and value labels, "Kind" for "Make a", em dashes and curly quotes, messages that say what to do); stored values unchanged |
 | [0031](0031-apples-hig-foundations.md) | Apple's HIG Foundations are the standard for the window (7:1 text, Text Size up to 200%, 28-point controls, the keyboard, the chosen bar, the message at the top) |
 | [0032](0032-the-window-in-eleven-themes.md) | The window in eleven themes, what changes fades, and no bar under a chosen button |
+| [0033](0033-heard-as-inserted-and-nothing-lost.md) | An idea is heard where it is inserted (Start at), nothing plays into a recording, every note is let go, a failed insert or export says so, Back restores the whole idea, short bars |

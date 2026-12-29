@@ -501,7 +501,10 @@ the warning red) under the chord line. The idea is remade only when something ch
 which `frame` compares every frame.
 
 History is a browser's: New Idea after going back drops the ideas ahead. It
-is not saved; the idea number is.
+is not saved; the idea number is. (0033) Each entry is a `snapshot` - number,
+swing, every setting, time signature - brought up to date as the idea is left
+(`leave`), and `travel` puts all of it back. An idea made in another time
+signature keeps its own (`ui.pinned`) until the project's changes.
 
 **The rest of Apple's HIG Foundations**
 ([0031](docs/decisions/0031-apples-hig-foundations.md),
@@ -548,7 +551,7 @@ in lanes, in the accent.
 
 Saved as `key=value;` in one ExtState string (`GoodIdea`/`state`): every
 setting by id, `seed`, `autoplay`, `swing`, and (1.17) `follow` (Play with
-REAPER, 1 unless saved 0) and `exportTo` (Project / REAPER / Folder). The
+REAPER, 1 unless saved 0) `exportTo` (Project / REAPER / Folder), and `startAt` (Cursor / Bar, 0033). The
 chosen export folder has a key of its own, `GoodIdea`/`exportDir`, since a
 path can hold `;` and `=`. Loaded values go through
 `tonumber(v) or v`, so bars, root, scale and seed come back as numbers and
@@ -591,15 +594,22 @@ ReaTeam/Doc's copy is reachable), and write its mock from the same page.
   notes, from one of two clocks: Audition's own (`previewStart(block,
   tempo, now, from)`), or REAPER's with **Play with REAPER** (`st.follow`,
   `Place.follow` once a frame: starts on REAPER's play, stops on its stop,
-  never while recording - `GetPlayState` & 4). With REAPER the idea starts
-  on the bar the edit cursor is in (`anchorQN`) and its position is the
+  never while recording - `GetPlayState` & 4; since 0033 `previewStart` and
+  `previewTick` refuse too, so nothing can play into a take). With REAPER the
+  idea starts where Insert would put it (`anchorQN(st.startAt)`: the edit
+  cursor, or its bar) and its position is the
   project's quarter note at `GetPlayPosition2` (the block a stuffed note
   joins) minus that. `playTo` plays what is due; a jump (backwards, or more
   than a beat forwards) is a `seek`: all off, then the notes held across
   the new place struck again. `previewSwap` puts a new idea in at the same
   place; `previewFrom` (a click on the roll, on the nearest beat) moves
   REAPER's play position with `SetEditCurPos(..., true)` when playing with
-  REAPER, else auditions from there.
+  REAPER (and puts the edit cursor back), else auditions from there. `strike`
+  lets a key go before striking it again: one note-off for every note-on.
+- **Insert** (0033) is all or nothing: `asOneStep` always closes the undo step
+  and the UI refresh, and takes out what went in if a note is missing
+  (`MIDI_CountEvts`) or a call raises (`INSERT_FAILED`). Export checks its
+  write and its close.
 - **Export's folder** (`Place.exportDir(st.exportTo, ui.exportDir)`):
   Project (a `Good Idea` folder beside the `.rpp`, from `EnumProjects(-1)`;
   REAPER's until saved), REAPER (the resource path's, 1.0-1.16's, hidden by
@@ -710,7 +720,10 @@ neighbours inverted, the Swiss sixth straight to V, the German gone from
 major, no Swiss sixth, a flavour repeating the chord before on its bass
 (found only in Mixolydian, whose iii is diminished); "the Swiss sixth in
 minor" changed nothing - the major-only line was dead (aug6Key already
-refuses ri in minor) and was removed; in 1.9 a progression
+refuses ri in minor) and was removed; in 0033 no release
+before a restrike, every way of playing into a recording, the preview off
+Insert's place, a failed insert or export called a success or half left behind,
+history keeping only the number, notes over themselves, short bars; in 1.9 a progression
 ignored, Any named ignoring the key, the blues wrong, inversions on named
 chords, a silent fallback, the named bass ignored, a sus4 over a named bass
 (missed by the quick sweep at first: a named test now covers it), a blues close

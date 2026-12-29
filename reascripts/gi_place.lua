@@ -13,7 +13,7 @@
 
 local M = {}
 
-M.OK, M.NO_TRACK, M.WRITE_FAILED, M.NOTHING = 0, 1, 2, 3
+M.OK, M.NO_TRACK, M.WRITE_FAILED, M.NOTHING, M.INSERT_FAILED = 0, 1, 2, 3, 4
 
 local SEP = package.config:sub(1, 1)
 
@@ -44,59 +44,97 @@ function M.defaultTrack()
   return reaper.GetSelectedTrack(0, 0) or reaper.GetLastTouchedTrack()
 end
 
+-- The project's quarter note an idea starts on (0033): the edit cursor's, or
+-- with "Bar" the start of the bar the cursor is in. Insert and Play with
+-- REAPER both ask here, so an idea is heard where it would be inserted.
+function M.anchorQN(where, time)
+  local qn = reaper.TimeMap2_timeToQN(0, time or reaper.GetCursorPosition())
+  if where ~= "Bar" then return qn end
+  local _, barStart = reaper.TimeMap_QNToMeasures(0, qn)
+  return barStart or qn
+end
+
 -- One MIDI item on a track, holding these notes, each on its own channel.
+-- Returns whether every note went in, and the item (nil if REAPER made none).
 local function writeItem(track, time, startQN, beats, notes, name)
   local endTime = reaper.TimeMap2_QNToTime(0, startQN + beats)
   local item = reaper.CreateNewMIDIItemInProj(track, time, endTime, false)
   if not item then return false end
   local take = reaper.GetActiveTake(item)
+  if not take then return false, item end
   for _, nt in ipairs(notes) do
     local sp = reaper.MIDI_GetPPQPosFromProjQN(take, startQN + nt.start)
     local ep = reaper.MIDI_GetPPQPosFromProjQN(take, startQN + nt.start + nt.len)
     reaper.MIDI_InsertNote(take, false, false, sp, ep, nt.chan or 0, nt.pitch, nt.vel or 100, true)
   end
+  -- Asked of the take rather than of each call: what matters is what is there.
+  local _, count = reaper.MIDI_CountEvts(take)
+  if (count or 0) < #notes then return false, item end
   reaper.MIDI_Sort(take)
   reaper.GetSetMediaItemTakeInfo_String(take, "P_NAME", name, true)
-  return true
+  return true, item
+end
+
+-- Runs `work` as one undo step with the screen held still. Whatever happens
+-- in it, an error too, the step is closed and the screen let go; if it did
+-- not all go in, `clean` takes out what did.
+local function asOneStep(name, work, clean)
+  reaper.Undo_BeginBlock()
+  reaper.PreventUIRefresh(1)
+  local ran, good = pcall(work)
+  local ok = ran and good
+  if not ok then pcall(clean) end
+  reaper.PreventUIRefresh(-1)
+  reaper.TrackList_AdjustWindows(false)
+  reaper.UpdateArrange()
+  reaper.Undo_EndBlock("Good Idea: " .. name .. (ok and "" or " (not inserted)"), -1)
+  return ok and M.OK or M.INSERT_FAILED
 end
 
 -- An idea in one item goes on the selected track at the edit cursor. An idea
 -- laid out on tracks gets a new track for each part, named for it, under the
 -- selected track (or at the end of the project when nothing is selected), all
--- at the edit cursor, as one undo step.
-function M.insert(block, track, time)
+-- at the edit cursor, as one undo step. `where` "Bar" starts it on the
+-- cursor's bar instead. All of it goes in, or none.
+function M.insert(block, track, time, where)
   if #block.notes == 0 then return M.NOTHING end
   time = time or reaper.GetCursorPosition()
-  local startQN = reaper.TimeMap2_timeToQN(0, time)
+  local startQN = M.anchorQN(where, time)
+  if where == "Bar" then time = reaper.TimeMap2_QNToTime(0, startQN) end
 
   if block.layout ~= "tracks" or #block.parts == 1 then
     track = track or M.defaultTrack()
     if not track then return M.NO_TRACK end
-    reaper.Undo_BeginBlock()
-    local ok = writeItem(track, time, startQN, block.beats, block.notes, block.name)
-    reaper.UpdateArrange()
-    reaper.Undo_EndBlock("Good Idea: " .. block.name, -1)
-    return ok and M.OK or M.NO_TRACK
+    local item
+    return asOneStep(block.name, function()
+      local ok
+      ok, item = writeItem(track, time, startQN, block.beats, block.notes, block.name)
+      return ok
+    end, function()
+      if item then reaper.DeleteTrackMediaItem(track, item) end
+    end)
   end
 
   local anchor = track or M.defaultTrack()
   local idx = anchor and math.floor(reaper.GetMediaTrackInfo_Value(anchor, "IP_TRACKNUMBER")) or 0
   if idx <= 0 then idx = reaper.CountTracks(0) end
 
-  reaper.Undo_BeginBlock()
-  reaper.PreventUIRefresh(1)
-  local ok = true
-  for k, part in ipairs(block.parts) do
-    reaper.InsertTrackAtIndex(idx + k - 1, true)
-    local tr = reaper.GetTrack(0, idx + k - 1)
-    reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", part.name, true)
-    ok = writeItem(tr, time, startQN, block.beats, part.notes, block.name .. " - " .. part.name) and ok
-  end
-  reaper.PreventUIRefresh(-1)
-  reaper.TrackList_AdjustWindows(false)
-  reaper.UpdateArrange()
-  reaper.Undo_EndBlock("Good Idea: " .. block.name, -1)
-  return ok and M.OK or M.NO_TRACK
+  local made = {}
+  return asOneStep(block.name, function()
+    for k, part in ipairs(block.parts) do
+      local before = reaper.CountTracks(0)
+      reaper.InsertTrackAtIndex(idx + k - 1, true)
+      -- (Only a track that is new is ours to fill, or to take out again.)
+      if reaper.CountTracks(0) ~= before + 1 then return false end
+      local tr = reaper.GetTrack(0, idx + k - 1)
+      made[#made + 1] = tr
+      reaper.GetSetMediaTrackInfo_String(tr, "P_NAME", part.name, true)
+      if not writeItem(tr, time, startQN, block.beats, part.notes, block.name .. " - " .. part.name) then return false end
+    end
+    return true
+  end, function()
+    for k = #made, 1, -1 do reaper.DeleteTrack(made[k]) end
+  end)
 end
 
 ------------------------------------------------------------------------------
@@ -153,7 +191,9 @@ function M.uniquePath(dir, base)
   return path
 end
 
-function M.export(block, dir)
+-- `num`, `den`: the time signature the idea was made in (the project's, unless
+-- it says otherwise).
+function M.export(block, dir, num, den)
   if #block.notes == 0 then return M.NOTHING end
   dir = (dir and dir ~= "") and dir:gsub("[/\\]+$", "") or M.binPath()
   reaper.RecursiveCreateDirectory(dir, 0)
@@ -161,7 +201,7 @@ function M.export(block, dir)
   local path = M.uniquePath(dir, M.midi.sanitise(block.name))
   if not path then return M.WRITE_FAILED end
 
-  local num, den = M.timeSigNow()
+  if not (num and den) then num, den = M.timeSigNow() end
   local bytes
   if block.layout == "tracks" then
     bytes = M.midi.buildParts(block.parts, block.beats, block.name, M.tempo(), num, den)
@@ -170,8 +210,14 @@ function M.export(block, dir)
   end
   local f = io.open(path, "wb")
   if not f then return M.WRITE_FAILED end
-  f:write(bytes)
-  f:close()
+  -- (A full disk may say so only when the file is closed. The path was free
+  -- before, so half a file is ours to take away.)
+  local wrote = f:write(bytes)
+  local closed = f:close()
+  if not (wrote and closed) then
+    os.remove(path)
+    return M.WRITE_FAILED
+  end
   return M.OK, path
 end
 
@@ -218,16 +264,19 @@ end
 --
 -- Two clocks (1.17). Audition keeps its own, from the moment it starts.
 -- Playing with REAPER takes REAPER's: when the transport plays, the idea
--- plays along from the bar the edit cursor is in, in the project's tempo, so
+-- plays along from the edit cursor (or its bar), in the project's tempo, so
 -- it sounds where Insert would put it. Either way the preview is a position
 -- in the idea, in quarter notes; each wake-up plays what is due up to it.
 -- When the position jumps (a loop going round, REAPER's play position moved,
 -- a click on the roll), what was sounding stops and the notes held across the
 -- new position are struck again, so a chord in the middle is heard.
+--
+-- Nothing starts, or goes on, while REAPER records (0033): a monitored track
+-- recording its input would record the preview into the take.
 ------------------------------------------------------------------------------
 
 local preview = {
-  on = false, mode = "free", notes = nil, beats = 0, idx = 1, sounding = {},
+  on = false, mode = "free", notes = nil, beats = 0, idx = 1, sounding = {}, struck = {},
   at = nil,                     -- where it last played up to, in quarter notes
   t0 = 0, spb = 0.5,            -- Audition's own clock
   anchor = 0,                   -- with REAPER: the project's quarter note the idea starts on
@@ -240,7 +289,8 @@ M.preview = preview
 local JUMP = 1
 
 -- A sounding note is keyed by channel and pitch: the chords and the tune can
--- hold the same pitch at once on different channels.
+-- hold the same pitch at once on different channels. On tracks they are all on
+-- channel 1, and then the pitch is one key on one keyboard, as below.
 local function noteKey(chan, pitch) return chan * 128 + pitch end
 
 local function allNotesOff()
@@ -250,10 +300,18 @@ local function allNotesOff()
   preview.sounding = {}
 end
 
+-- Every note-on has its own note-off (0033). A key already down is let go
+-- before it is struck again, as a pianist's is, and stays down until the
+-- longest of the notes on it ends. Two notes on a key in the same wake-up are
+-- one stroke.
 local function strike(n)
   local chan = n.chan or 0
-  reaper.StuffMIDIMessage(0, 0x90 + chan, n.pitch, n.vel or 100)
   local k = noteKey(chan, n.pitch)
+  if not (preview.sounding[k] and preview.struck[k]) then
+    if preview.sounding[k] then reaper.StuffMIDIMessage(0, 0x80 + chan, n.pitch, 0) end
+    reaper.StuffMIDIMessage(0, 0x90 + chan, n.pitch, n.vel or 100)
+    preview.struck[k] = true
+  end
   preview.sounding[k] = math.max(preview.sounding[k] or 0, n.start + n.len)
 end
 
@@ -264,7 +322,8 @@ local function sorted(block)
   table.sort(notes, function(a, b)
     if a.start ~= b.start then return a.start < b.start end
     if a.pitch ~= b.pitch then return a.pitch < b.pitch end
-    return (a.chan or 0) < (b.chan or 0)
+    if (a.chan or 0) ~= (b.chan or 0) then return (a.chan or 0) < (b.chan or 0) end
+    return (a.vel or 100) > (b.vel or 100)      -- one stroke of two: the louder
   end)
   return notes
 end
@@ -288,6 +347,7 @@ end
 
 -- Plays the idea up to `at`.
 local function playTo(at)
+  preview.struck = {}
   if preview.at == nil or at < preview.at - 1e-6 or at > preview.at + JUMP then
     seek(at)
   else
@@ -312,11 +372,13 @@ local function rest()
   preview.at = nil
 end
 
+function M.recording() return reaper.GetPlayState() & 4 ~= 0 end
+
 -- Audition: the idea on its own clock, from quarter note `from` (the top
 -- unless a click on the roll says otherwise).
 function M.previewStart(block, tempo, now, from)
   M.previewStop()
-  if #block.notes == 0 then return false end
+  if #block.notes == 0 or M.recording() then return false end
   load(block)
   preview.on, preview.mode = true, "free"
   preview.spb = 60 / math.max(tempo or 120, 1)
@@ -346,38 +408,33 @@ end
 -- Playing with REAPER
 ------------------------------------------------------------------------------
 
--- Playing, and not recording: a monitored track recording its input would
--- record the preview into the take.
-function M.reaperPlaying()
-  local state = reaper.GetPlayState()
-  return state & 1 == 1 and state & 4 == 0
-end
+-- Playing, and not recording.
+function M.reaperPlaying() return reaper.GetPlayState() & 1 == 1 and not M.recording() end
 
 -- The project's quarter note REAPER is playing. GetPlayPosition2 is the
 -- audio block being worked on now, which is the one a note stuffed now joins.
 local function reaperQN() return reaper.TimeMap2_timeToQN(0, reaper.GetPlayPosition2()) end
 
--- The start of the bar the edit cursor is in: where the idea starts.
-function M.anchorQN()
-  local qn = reaper.TimeMap2_timeToQN(0, reaper.GetCursorPosition())
-  local _, barStart = reaper.TimeMap_QNToMeasures(0, qn)
-  return barStart or qn
-end
-
-function M.previewWithReaperStart(block)
+function M.previewWithReaperStart(block, where)
   M.previewStop()
-  if #block.notes == 0 then return false end
+  if #block.notes == 0 or M.recording() then return false end
   load(block)
   preview.on, preview.mode = true, "reaper"
-  preview.anchor = M.anchorQN()
+  preview.anchor = M.anchorQN(where)
   return true
+end
+
+-- Start At changed while playing along: the idea moves to where Insert would
+-- now put it.
+function M.reanchor(where)
+  if M.previewWithReaper() then preview.anchor = M.anchorQN(where) end
 end
 
 -- Called once a frame: starts the idea when REAPER starts playing, stops it
 -- when REAPER stops. `on` is the Play with REAPER switch; ticking it while
 -- REAPER plays joins in. Stopping the preview by hand while REAPER plays
 -- keeps it quiet until REAPER's next play.
-function M.follow(block, on)
+function M.follow(block, on, where)
   local playing = M.reaperPlaying()
   local started = playing and not preview.wasPlaying
   local stopped = preview.wasPlaying and not playing
@@ -388,15 +445,15 @@ function M.follow(block, on)
     return
   end
   if playing and (started or turnedOn) and block then
-    M.previewWithReaperStart(block)
+    M.previewWithReaperStart(block, where)
   elseif stopped and M.previewWithReaper() then
     M.previewStop()
   end
 end
 
 -- A click on the roll, at quarter note `at` of the idea. With REAPER playing
--- along, REAPER's play position moves there (and the edit cursor with it,
--- as a click on REAPER's ruler would); otherwise Audition plays from there.
+-- along, REAPER's play position moves there; the edit cursor is put back, since
+-- it is where Insert puts the idea (0033). Otherwise Audition plays from there.
 function M.previewFrom(block, at, tempo, loop)
   if M.previewWithReaper() and M.reaperPlaying() then
     local base = preview.anchor
@@ -404,7 +461,9 @@ function M.previewFrom(block, at, tempo, loop)
     if loop and qn > base and preview.beats > 0 then
       base = base + math.floor((qn - base) / preview.beats) * preview.beats
     end
+    local cursor = reaper.GetCursorPosition()
     reaper.SetEditCurPos(reaper.TimeMap2_QNToTime(0, base + at), false, true)
+    reaper.SetEditCurPos(cursor, false, false)
     return true
   end
   return M.previewStart(block, tempo, nil, at)
@@ -414,6 +473,7 @@ end
 -- not running (or, with REAPER, is outside the idea). Called once per defer.
 function M.previewTick(now, loop)
   if not preview.on then return nil end
+  if M.recording() then M.previewStop(); return nil end
   local beats = math.max(preview.beats, 1e-9)
   local at
   if preview.mode == "reaper" then
