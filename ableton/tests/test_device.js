@@ -6,6 +6,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const suite = require('../kit/test/generator_suite.js');
 require('../kit/test/palette_suite.js')();
+require('../kit/test/safe_suite.js')({ bundle: path.join(__dirname, '..', 'GoodIdea.js') });
 
 const { device } = suite({ bundle: path.join(__dirname, '..', 'GoodIdea.js'), name: 'Good Idea' });
 
